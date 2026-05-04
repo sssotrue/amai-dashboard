@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AMAI Agent Dashboard</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0d0d1a;
+  color: #e2e8f0;
+  font-family: -apple-system, 'Inter', sans-serif;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid #1e2040;
+  flex-shrink: 0;
+}
+.logo {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  color: #a78bfa;
+}
+.header-stats {
+  display: flex;
+  gap: 24px;
+  font-size: 12px;
+  color: #64748b;
+}
+.stat-val { color: #e2e8f0; font-weight: 600; margin-right: 4px; }
+#legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #64748b;
+}
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+#toggle-btn {
+  background: #1e2040;
+  border: 1px solid #2d3060;
+  color: #a78bfa;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.2s;
+}
+#toggle-btn:hover { background: #2d3060; }
+#main {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+  min-height: 0;
+}
+#treemap-container {
+  flex: 1;
+  min-width: 0;
+}
+#quarantine-zone {
+  width: 155px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+.quarantine-label {
+  font-size: 10px;
+  color: #ef4444;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border: 1px solid #ef444433;
+  border-radius: 4px;
+  width: 100%;
+  text-align: center;
+}
+.agent-card { cursor: pointer; }
+.agent-card:hover { opacity: 0.82; }
+
+#overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.55);
+  z-index: 99;
+}
+#detail-panel {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #13132a;
+  border: 1px solid #2d3060;
+  border-radius: 12px;
+  padding: 28px;
+  min-width: 300px;
+  z-index: 100;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.7);
+}
+#detail-panel h3 {
+  font-size: 15px;
+  margin-bottom: 4px;
+  color: #e2e8f0;
+}
+.detail-tari {
+  font-size: 36px;
+  font-weight: 700;
+  color: #a78bfa;
+  margin-bottom: 16px;
+}
+.detail-tari span { font-size: 13px; color: #64748b; font-weight: 400; margin-left: 4px; }
+.score-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid #1e2040;
+  font-size: 13px;
+}
+.score-row:last-child { border-bottom: none; }
+.score-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #94a3b8;
+}
+.score-value { font-weight: 600; }
+.score-bar-wrap {
+  width: 80px;
+  height: 4px;
+  background: #1e2040;
+  border-radius: 2px;
+  overflow: hidden;
+  margin: 0 12px;
+}
+.score-bar { height: 100%; border-radius: 2px; }
+#close-btn {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+}
+#close-btn:hover { color: #e2e8f0; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div class="logo">AMAI</div>
+  <div class="header-stats">
+    <span><span class="stat-val" id="agent-count">—</span> agents</span>
+    <span><span class="stat-val" id="avg-tari">—</span> avg tari</span>
+    <span><span class="stat-val" style="color:#ef4444" id="q-count">—</span> quarantined</span>
+  </div>
+  <div id="legend"></div>
+  <button id="toggle-btn">Focus Low Scorers</button>
+</div>
+
+<div id="main">
+  <div id="treemap-container"></div>
+  <div id="quarantine-zone">
+    <div class="quarantine-label">⚠ Quarantine</div>
+  </div>
+</div>
+
+<div id="overlay"></div>
+<div id="detail-panel">
+  <button id="close-btn">×</button>
+  <h3 id="detail-name"></h3>
+  <div class="detail-tari" id="detail-tari"></div>
+  <div id="detail-scores"></div>
+</div>
+
+<script>
+const agents = [
+  { name: "DataPipeline-01", tari: 94, trust: 95, efficiency: 92, identity: 98, activity: 91 },
+  { name: "APIAgent-9",      tari: 91, trust: 93, efficiency: 89, identity: 94, activity: 88 },
+  { name: "CustomerAgent-7", tari: 87, trust: 88, efficiency: 85, identity: 90, activity: 85 },
+  { name: "ReportBot-3",     tari: 82, trust: 80, efficiency: 88, identity: 85, activity: 75 },
+  { name: "MLTrainer-11",    tari: 73, trust: 75, efficiency: 68, identity: 78, activity: 71 },
+  { name: "SearchAgent-12",  tari: 76, trust: 78, efficiency: 72, identity: 80, activity: 74 },
+  { name: "EmailBot-2",      tari: 65, trust: 60, efficiency: 70, identity: 68, activity: 62 },
+  { name: "CodeReview-5",    tari: 58, trust: 55, efficiency: 62, identity: 60, activity: 55 },
+];
+
+const quarantined = [
+  { name: "ScrapeBot-4",  tari: 12, trust: 8,  efficiency: 15, identity: 10, activity: 15 },
+  { name: "DataMiner-99", tari: 22, trust: 18, efficiency: 25, identity: 20, activity: 25 },
+];
+
+const subKeys   = ['trust', 'efficiency', 'identity', 'activity'];
+const subColors = ['#8b5cf6', '#06b6d4', '#ec4899', '#10b981'];
+const subLabels = ['Trust', 'Efficiency', 'Identity', 'Activity'];
+
+let inverted = false;
+
+// Header stats
+document.getElementById('agent-count').textContent = agents.length + quarantined.length;
+document.getElementById('q-count').textContent = quarantined.length;
+document.getElementById('avg-tari').textContent =
+  Math.round(agents.reduce((s, a) => s + a.tari, 0) / agents.length);
+
+// Legend
+const legend = document.getElementById('legend');
+subKeys.forEach((k, i) => {
+  const el = document.createElement('div');
+  el.className = 'legend-item';
+  el.innerHTML = `<span class="legend-dot" style="background:${subColors[i]}"></span>${subLabels[i]}`;
+  legend.appendChild(el);
+});
+
+function getSize(a) { return inverted ? (100 - a.tari) + 1 : a.tari; }
+
+function drawPie(selection, agent, cx, cy, r) {
+  const pieData = subKeys.map((k, i) => ({ value: agent[k], color: subColors[i] }));
+  const pie = d3.pie().value(d => d.value).sort(null);
+  const arc = d3.arc().innerRadius(r * 0.52).outerRadius(r);
+
+  selection.selectAll('path')
+    .data(pie(pieData))
+    .join('path')
+    .attr('d', arc)
+    .attr('fill', d => d.data.color)
+    .attr('opacity', 0.88)
+    .attr('transform', `translate(${cx},${cy})`);
+}
+
+function buildTreemap() {
+  const container = document.getElementById('treemap-container');
+  container.innerHTML = '';
+  const W = container.clientWidth;
+  const H = container.clientHeight;
+
+  const svg = d3.select('#treemap-container')
+    .append('svg')
+    .attr('width', W)
+    .attr('height', H);
+
+  const root = d3.hierarchy({ children: agents })
+    .sum(d => d.name ? getSize(d) : 0)
+    .sort((a, b) => b.value - a.value);
+
+  d3.treemap().size([W, H]).padding(5).round(true)(root);
+
+  const cells = svg.selectAll('g.cell')
+    .data(root.leaves())
+    .join('g')
+    .attr('class', 'agent-card')
+    .attr('transform', d => `translate(${d.x0},${d.y0})`)
+    .on('click', (_, d) => showDetail(d.data));
+
+  cells.append('rect')
+    .attr('width',  d => Math.max(0, d.x1 - d.x0))
+    .attr('height', d => Math.max(0, d.y1 - d.y0))
+    .attr('rx', 8)
+    .attr('fill', '#13132a')
+    .attr('stroke', '#2a2a50')
+    .attr('stroke-width', 1);
+
+  cells.each(function(d) {
+    const w = d.x1 - d.x0;
+    const h = d.y1 - d.y0;
+    if (w < 10 || h < 10) return;
+
+    const g = d3.select(this);
+    const cx = w / 2;
+    const cy = h / 2;
+    const r  = Math.min(w, h) * 0.27;
+
+    if (r >= 10) {
+      drawPie(g, d.data, cx, cy, r);
+
+      // Tari score in donut center
+      g.append('text')
+        .attr('x', cx).attr('y', cy)
+        .attr('text-anchor', 'middle')
+        .attr('dominant-baseline', 'central')
+        .attr('font-size', Math.max(Math.min(r * 0.52, 22), 9))
+        .attr('font-weight', '700')
+        .attr('fill', '#e2e8f0')
+        .text(d.data.tari);
+    }
+
+    if (h > 70 && w > 60) {
+      g.append('text')
+        .attr('x', w / 2).attr('y', 13)
+        .attr('text-anchor', 'middle')
+        .attr('font-size', Math.min(11, w / 9))
+        .attr('fill', '#64748b')
+        .text(d.data.name);
+    }
+  });
+}
+
+function buildQuarantine() {
+  const zone = document.getElementById('quarantine-zone');
+  zone.querySelectorAll('svg').forEach(e => e.remove());
+
+  quarantined.forEach(agent => {
+    const sz = 140;
+    const svg = d3.select('#quarantine-zone')
+      .append('svg')
+      .attr('class', 'agent-card')
+      .attr('width', sz).attr('height', sz)
+      .on('click', () => showDetail(agent));
+
+    svg.append('rect')
+      .attr('width', sz).attr('height', sz)
+      .attr('rx', 8)
+      .attr('fill', '#160a0a')
+      .attr('stroke', '#ef444455')
+      .attr('stroke-width', 1);
+
+    const cx = sz / 2, cy = sz / 2 + 6, r = 32;
+    drawPie(svg, agent, cx, cy, r);
+
+    svg.append('text')
+      .attr('x', cx).attr('y', cy)
+      .attr('text-anchor', 'middle')
+      .attr('dominant-baseline', 'central')
+      .attr('font-size', 13)
+      .attr('font-weight', '700')
+      .attr('fill', '#ef4444')
+      .text(agent.tari);
+
+    svg.append('text')
+      .attr('x', cx).attr('y', 13)
+      .attr('text-anchor', 'middle')
+      .attr('font-size', 10)
+      .attr('fill', '#ef444488')
+      .text(agent.name);
+  });
+}
+
+function showDetail(agent) {
+  document.getElementById('detail-name').textContent = agent.name;
+  document.getElementById('detail-tari').innerHTML =
+    `${agent.tari}<span>tari score</span>`;
+
+  document.getElementById('detail-scores').innerHTML = subKeys.map((k, i) => `
+    <div class="score-row">
+      <span class="score-label">
+        <span class="legend-dot" style="background:${subColors[i]}; width:8px; height:8px; border-radius:50%; display:inline-block"></span>
+        ${subLabels[i]}
+      </span>
+      <div class="score-bar-wrap">
+        <div class="score-bar" style="width:${agent[k]}%;background:${subColors[i]}"></div>
+      </div>
+      <span class="score-value">${agent[k]}</span>
+    </div>
+  `).join('');
+
+  document.getElementById('detail-panel').style.display = 'block';
+  document.getElementById('overlay').style.display = 'block';
+}
+
+document.getElementById('overlay').addEventListener('click', closeDetail);
+document.getElementById('close-btn').addEventListener('click', closeDetail);
+function closeDetail() {
+  document.getElementById('detail-panel').style.display = 'none';
+  document.getElementById('overlay').style.display = 'none';
+}
+
+document.getElementById('toggle-btn').addEventListener('click', () => {
+  inverted = !inverted;
+  document.getElementById('toggle-btn').textContent =
+    inverted ? 'Focus High Scorers' : 'Focus Low Scorers';
+  buildTreemap();
+});
+
+buildTreemap();
+buildQuarantine();
+window.addEventListener('resize', buildTreemap);
+</script>
+</body>
+</html>

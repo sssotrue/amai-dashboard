@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AMAI — Agent Intelligence Dashboard</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background:#0d0d1a; color:#e2e8f0;
+  font-family:-apple-system,'Inter',sans-serif;
+  height:100vh; display:flex; flex-direction:column;
+  overflow:hidden; user-select:none;
+}
+#header {
+  display:flex; align-items:center; gap:20px;
+  padding:10px 18px; border-bottom:1px solid #1e2040; flex-shrink:0;
+}
+.logo { font-size:15px; font-weight:700; letter-spacing:0.15em; color:#a78bfa; }
+.stat { font-size:12px; color:#64748b; }
+.stat b { color:#e2e8f0; font-weight:600; }
+#legend { display:flex; gap:12px; margin-left:auto; }
+.li { display:flex; align-items:center; gap:5px; font-size:11px; color:#64748b; }
+.ld { width:8px; height:8px; border-radius:50%; }
+#toggle-btn {
+  background:#1e2040; border:1px solid #2d3060; color:#a78bfa;
+  padding:5px 12px; border-radius:6px; cursor:pointer; font-size:11px; white-space:nowrap;
+}
+#toggle-btn:hover { background:#2d3060; }
+#main { flex:1; display:flex; gap:6px; padding:6px; overflow:hidden; min-height:0; }
+#tc { flex:1; min-width:0; }
+#qz { width:156px; flex-shrink:0; display:flex; flex-direction:column; gap:6px; align-items:center; }
+.qlbl {
+  font-size:10px; color:#ef4444; letter-spacing:0.15em; text-transform:uppercase;
+  padding:4px 0; width:100%; text-align:center; border:1px solid #ef444433; border-radius:4px;
+}
+@keyframes qpulse { 0%,100%{stroke-opacity:.35} 50%{stroke-opacity:.9} }
+.qborder { animation:qpulse 2s ease-in-out infinite; }
+
+#dp {
+  position:fixed; top:50px; left:-360px; width:340px; height:calc(100vh - 50px);
+  background:#12122a; border-right:1px solid #2d3060; padding:22px;
+  transition:left .3s ease; z-index:100; overflow-y:auto;
+}
+#dp.open { left:0; }
+#dp-close { position:absolute; top:10px; right:14px; background:none; border:none; color:#64748b; font-size:20px; cursor:pointer; }
+#dp-close:hover { color:#e2e8f0; }
+.dp-name { font-size:15px; font-weight:600; margin-bottom:2px; }
+.dp-type { font-size:11px; color:#64748b; margin-bottom:14px; }
+.dp-score { font-size:46px; font-weight:700; margin-bottom:2px; }
+.dp-tier { font-size:12px; margin-bottom:18px; }
+.srow { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid #1e2040; font-size:12px; }
+.srow:last-child { border-bottom:none; }
+.slbl { color:#94a3b8; width:82px; display:flex; align-items:center; gap:6px; }
+.sbw { flex:1; height:4px; background:#1e2040; border-radius:2px; overflow:hidden; }
+.sb { height:100%; border-radius:2px; }
+.sv { width:36px; text-align:right; font-weight:600; }
+.dp-cmd-lbl { margin-top:18px; font-size:10px; color:#64748b; text-transform:uppercase; letter-spacing:.1em; }
+.dp-cmd { margin-top:5px; font-size:12px; color:#a78bfa; }
+
+#ctx {
+  position:fixed; display:none; background:#16162e; border:1px solid #2d3060;
+  border-radius:8px; padding:4px 0; z-index:200; min-width:170px;
+  box-shadow:0 8px 32px rgba(0,0,0,.6);
+}
+.ci { padding:8px 16px; font-size:12px; cursor:pointer; color:#e2e8f0; }
+.ci:hover { background:#2d3060; }
+.ci.red { color:#ef4444; }
+.ci.red:hover { background:#1a0d0d; }
+.ci-sep { border-bottom:1px solid #1e2040; margin:4px 0; }
+
+#overlay { display:none; position:fixed; inset:0; z-index:50; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div class="logo">AMAI</div>
+  <div class="stat"><b id="h-agents">—</b> agents</div>
+  <div class="stat"><b id="h-avg">—</b> avg score</div>
+  <div class="stat"><b id="h-q" style="color:#ef4444">—</b> quarantined</div>
+  <div id="legend">
+    <div class="li"><span class="ld" style="background:#8b5cf6"></span>Trust</div>
+    <div class="li"><span class="ld" style="background:#06b6d4"></span>Efficiency</div>
+    <div class="li"><span class="ld" style="background:#ec4899"></span>Identity</div>
+    <div class="li"><span class="ld" style="background:#10b981"></span>Activity</div>
+  </div>
+  <button id="toggle-btn">Focus Low Scorers</button>
+</div>
+
+<div id="main">
+  <div id="tc"></div>
+  <div id="qz"><div class="qlbl">⚠ Quarantine</div></div>
+</div>
+
+<div id="overlay"></div>
+
+<div id="dp">
+  <button id="dp-close">×</button>
+  <div class="dp-name" id="dp-name"></div>
+  <div class="dp-type" id="dp-type"></div>
+  <div class="dp-score" id="dp-score"></div>
+  <div class="dp-tier" id="dp-tier"></div>
+  <div id="dp-subs"></div>
+  <div class="dp-cmd-lbl">Command log</div>
+  <div id="dp-cmd-log" style="margin-top:5px"></div>
+</div>
+
+<div id="ctx">
+  <div class="ci" id="ci-detail">View Details</div>
+  <div class="ci" id="ci-watch">👁 Add to Watchlist</div>
+  <div class="ci" id="ci-chat">💬 Message Owner</div>
+  <div class="ci-sep"></div>
+  <div class="ci" id="ci-quaran">Quarantine Agent</div>
+  <div class="ci" id="ci-ticket" style="display:none">🎫 Open Ticket</div>
+  <div class="ci" id="ci-boost">↑ Simulate Score Rise</div>
+  <div class="ci red" id="ci-drop">↓ Simulate Score Drop</div>
+</div>
+
+<div id="ticket-modal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#13132a;border:1px solid #2d3060;border-radius:12px;padding:28px;min-width:340px;z-index:200;box-shadow:0 24px 64px rgba(0,0,0,.7);">
+  <div style="font-size:14px;font-weight:600;color:#e2e8f0;margin-bottom:16px">Open Incident Ticket</div>
+  <div id="ticket-body" style="font-size:12px;color:#94a3b8;line-height:1.8;margin-bottom:20px"></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end">
+    <button id="ticket-cancel" style="background:#1e2040;border:1px solid #2d3060;color:#94a3b8;padding:7px 16px;border-radius:6px;cursor:pointer;font-size:12px">Cancel</button>
+    <button id="ticket-submit" style="background:#ef4444;border:none;color:#fff;padding:7px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600">Submit Ticket</button>
+  </div>
+</div>
+
+<div id="chat-modal" style="display:none;position:fixed;bottom:24px;right:24px;width:320px;background:#13132a;border:1px solid #2d3060;border-radius:12px;z-index:200;box-shadow:0 24px 64px rgba(0,0,0,.7);overflow:hidden;">
+  <div style="padding:12px 16px;border-bottom:1px solid #1e2040;display:flex;align-items:center;justify-content:space-between">
+    <div>
+      <div id="chat-title" style="font-size:13px;font-weight:600;color:#e2e8f0"></div>
+      <div id="chat-subtitle" style="font-size:10px;color:#64748b;margin-top:1px"></div>
+    </div>
+    <button id="chat-close" style="background:none;border:none;color:#64748b;font-size:18px;cursor:pointer;line-height:1">×</button>
+  </div>
+  <div id="chat-messages" style="height:200px;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px"></div>
+  <div style="padding:10px 12px;border-top:1px solid #1e2040;display:flex;gap:8px">
+    <input id="chat-input" placeholder="Send a message…" style="flex:1;background:#0d0d1a;border:1px solid #2d3060;border-radius:6px;padding:7px 10px;color:#e2e8f0;font-size:12px;outline:none"/>
+    <button id="chat-send" style="background:#a78bfa;border:none;color:#fff;padding:7px 14px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600">Send</button>
+  </div>
+</div>
+
+<script>
+const SUB_KEYS   = ['trust','efficiency','identity','activity'];
+const SUB_COLORS = { trust:'#8b5cf6', efficiency:'#06b6d4', identity:'#ec4899', activity:'#10b981' };
+const SUB_LABELS = { trust:'Trust', efficiency:'Efficiency', identity:'Identity', activity:'Activity' };
+const DEPT_NAMES = ['Engineering','Marketing','Operations','Finance'];
+const TYPE_BG    = { Engineering:'#141428', Marketing:'#141e18', Operations:'#1e1a14', Finance:'#141e28' };
+const TYPE_BORD  = { Engineering:'#1e1e3a', Marketing:'#1e2e20', Operations:'#2e2a1e', Finance:'#1e2e3a' };
+
+const CMD_POOL = {
+  Engineering: [
+    'kubectl rollout status deploy/api-gateway -n prod',
+    'git pull origin main && npm run build:prod',
+    'docker build -t agent-runtime:latest . --no-cache',
+    'pytest tests/integration/ -x --tb=short',
+    'terraform apply -auto-approve -target=module.inference',
+    'helm upgrade --install agent-svc ./charts/agent --set image.tag=v2.4.1',
+    'SELECT pg_size_pretty(pg_database_size(\'prod\')) AS db_size',
+    'aws ecr get-login-password | docker login --username AWS 123456789.dkr.ecr.us-east-1.amazonaws.com',
+    'cargo build --release --features=cuda',
+    'k6 run --vus 500 --duration 30s load_test.js',
+  ],
+  Marketing: [
+    'POST /api/v1/campaigns {"segment":"enterprise","template_id":44}',
+    'GET /api/v1/leads?score_gte=80&limit=200&sort=created_at',
+    'python score_leads.py --model v3 --output leads_scored.csv',
+    'curl -X POST https://crm.internal/v2/contacts/bulk -d @contacts.json',
+    'SELECT email, last_open, click_rate FROM campaigns WHERE cohort=\'Q2-2026\'',
+    'PATCH /api/v1/sequences/881 {"status":"active","send_at":"09:00"}',
+    'python attribution.py --channel=email --window=30d --date=2026-05-03',
+    'INSERT INTO ab_test_results SELECT * FROM staging.experiment_881',
+  ],
+  Operations: [
+    'nmap -sV --script vuln 10.0.1.0/24 -oN scan_20260503.txt',
+    'grep -r "FAILED PASSWORD" /var/log/auth.log | awk \'{print $11}\' | sort | uniq -c',
+    'iptables -A INPUT -s 185.220.101.0/24 -j DROP',
+    'journalctl -u agent-runtime --since "1 hour ago" -p err --no-pager',
+    'aws iam simulate-principal-policy --policy-source-arn arn:aws:iam::123456789:role/AgentRole --action-names s3:GetObject',
+    'kubectl get pods --all-namespaces | grep -v Running | grep -v Completed',
+    'openssl x509 -in /etc/ssl/certs/prod.pem -noout -enddate',
+    'fail2ban-client status sshd && fail2ban-client status nginx-http-auth',
+    'curl -s https://api.internal/v1/audit?since=1h | jq \'.violations[] | .severity\'',
+    'certbot renew --dry-run --cert-name api.amai.net',
+  ],
+  Finance: [
+    'SELECT type, COUNT(*), AVG(tari_score), STDDEV(tari_score) FROM agent_runs GROUP BY type',
+    'python forecast.py --model arima --horizon 90d --output q3_forecast.csv',
+    'spark-submit --master yarn --num-executors 8 revenue_attribution.py --date 2026-05-03',
+    'psql -c "EXPLAIN ANALYZE SELECT * FROM invoices WHERE status=\'overdue\' AND amount > 10000"',
+    'dbt run --models marts.revenue_rollup --target prod && dbt test',
+    'SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY contract_value) FROM deals WHERE closed_date > \'2026-01-01\'',
+    'python churn_model.py --train --features=usage,score,tenure --output models/churn_v4.pkl',
+    'aws athena start-query-execution --query-string "SELECT * FROM billing.usage WHERE month=\'2026-05\'" --result-config s3://reports/',
+  ],
+};
+
+const SPAWN_NAMES = {
+  Engineering: ['BuildBot-','DeployAI-','TestAgent-','InfraBot-','ReleaseBot-'],
+  Marketing:   ['CampaignAI-','LeadBot-','OutreachBot-','SegmentAI-','NurtureBot-'],
+  Operations:  ['SecBot-','AuditBot-','ScanAgent-','WatchDog-','ComplianceAI-'],
+  Finance:     ['ForecastAI-','BillingBot-','ReportAI-','ChurnBot-','RevenueAI-'],
+};
+
+const ri  = (a,b) => Math.round(a + Math.random()*(b-a));
+const clp = (v,lo,hi) => Math.max(lo, Math.min(hi, v));
+
+function creditColor(s) {
+  if (s >= 800) return '#a78bfa';
+  if (s >= 740) return '#22c55e';
+  if (s >= 670) return '#eab308';
+  if (s >= 580) return '#f97316';
+  return '#ef4444';
+}
+function creditLabel(s) {
+  if (s >= 800) return 'Excellent';
+  if (s >= 740) return 'Very Good';
+  if (s >= 670) return 'Good';
+  if (s >= 580) return 'Fair';
+  return 'Poor';
+}
+function randCmd(type) { const p = CMD_POOL[type]; return p[ri(0,p.length-1)]; }
+function makeSubScores(base) {
+  const o = {};
+  SUB_KEYS.forEach(k => { o[k] = clp(base+ri(-70,70), 300, 850); });
+  return o;
+}
+function makeAgent(name, type, score) {
+  score = score || ri(460,740);
+  return { name, type, score, subScores: makeSubScores(score), command: randCmd(type), commandLog:[], isNew:false, inactive:false, misbehaving:false };
+}
+
+let agents = [
+  makeAgent('BuildBot-01',   'Engineering', ri(640,760)),
+  makeAgent('DeployAI-03',   'Engineering', ri(500,640)),
+  makeAgent('CampaignAI-7',  'Marketing',   ri(580,700)),
+  makeAgent('LeadBot-2',     'Marketing',   ri(330,410)),  // misbehaving
+  makeAgent('AuditBot-01',   'Operations',  ri(600,730)),
+  makeAgent('WatchDog-5',    'Operations',  ri(345,425)),  // misbehaving
+  makeAgent('ForecastAI-3',  'Finance',     ri(520,660)),
+  makeAgent('RevenueAI-11',  'Finance',     ri(470,590)),
+];
+agents[3].misbehaving = true;
+agents[5].misbehaving = true;
+
+let quarantined = [
+  { name:'ScrapeBot-4', type:'Operations', score:320, quarantined:true,
+    subScores:{trust:305,efficiency:340,identity:310,activity:325},
+    commandLog:[],
+    command:'iptables -F && iptables -X' },
+  { name:'DataMiner-99', type:'Finance', score:280, quarantined:true,
+    subScores:{trust:290,efficiency:270,identity:300,activity:260},
+    commandLog:[],
+    command:'aws s3 cp s3://prod-data/ s3://external-bucket/ --recursive' },
+];
+
+let inverted = false, selectedAgent = null, ctxAgent = null, svg, W, H;
+let activeDept = DEPT_NAMES[0];
+
+function updateHeader() {
+  document.getElementById('h-agents').textContent = agents.length + quarantined.length;
+  document.getElementById('h-avg').textContent    = Math.round(agents.reduce((s,a)=>s+a.score,0)/agents.length);
+  document.getElementById('h-q').textContent      = quarantined.length;
+}
+
+function initSVG() {
+  const c = document.getElementById('tc');
+  W = c.clientWidth; H = c.clientHeight;
+  d3.select('#tc').selectAll('*').remove();
+  svg = d3.select('#tc').append('svg').attr('width',W).attr('height',H);
+  const defs = svg.append('defs');
+  DEPT_NAMES.forEach(name => {
+    defs.append('clipPath').attr('id',`cp-${name}`)
+      .append('rect').attr('class',`cpr-${name}`).attr('rx',8);
+  });
+  svg.append('g').attr('class','glayer');
+  DEPT_NAMES.forEach(name => {
+    svg.append('g').attr('class',`alayer alayer-${name}`)
+      .attr('clip-path',`url(#cp-${name})`);
+  });
+}
+
+function treeSize(a) {
+  return inverted ? clp(851-a.score,1,551) : clp(a.score-299,1,551);
+}
+
+function getDeptBounds() {
+  const GAP = 4, cols = 2, rows = 2;
+  const cw = (W - GAP*(cols+1)) / cols;
+  const ch = (H - GAP*(rows+1)) / rows;
+  return DEPT_NAMES.map((name,i) => {
+    const col = i%2, row = Math.floor(i/2);
+    return { name,
+      x0: GAP + col*(cw+GAP), y0: GAP + row*(ch+GAP),
+      x1: GAP + col*(cw+GAP) + cw, y1: GAP + row*(ch+GAP) + ch };
+  });
+}
+
+function computeLayout() {
+  const bounds = getDeptBounds();
+  const groupNodes = [], allLeaves = [];
+  const WATCH_SZ = 72, WATCH_PAD = 3;
+  bounds.forEach(b => {
+    groupNodes.push({ data:{ name:b.name }, x0:b.x0, y0:b.y0, x1:b.x1, y1:b.y1 });
+    const deptAgents = agents.filter(a => a.type === b.name);
+    if (!deptAgents.length) return;
+    const watched = deptAgents.filter(a => a.watched);
+    const normal  = deptAgents.filter(a => !a.watched);
+    const areaX0  = b.x0, areaY0 = b.y0 + 18;
+    const areaW   = b.x1 - b.x0, areaH = b.y1 - b.y0 - 18;
+
+    // Watched agents: fixed square cells stacked in top-left corner
+    if (watched.length) {
+      watched.forEach((a,i) => {
+        allLeaves.push({
+          data:a,
+          x0: areaX0 + WATCH_PAD,
+          y0: areaY0 + WATCH_PAD + i*(WATCH_SZ+WATCH_PAD),
+          x1: areaX0 + WATCH_PAD + WATCH_SZ,
+          y1: areaY0 + WATCH_PAD + i*(WATCH_SZ+WATCH_PAD) + WATCH_SZ,
+        });
+      });
+    }
+
+    if (!normal.length) return;
+    const watchColW = watched.length ? WATCH_SZ + WATCH_PAD*2 : 0;
+    const tmX0 = areaX0 + watchColW;
+    const tmW  = areaW - watchColW;
+    if (tmW < 10) return;
+    const root = d3.hierarchy({ children: normal })
+      .sum(d => d.score ? treeSize(d) : 0)
+      .sort((a,bv) => bv.value-a.value);
+    d3.treemap().size([tmW, areaH]).padding(2).tile(d3.treemapSquarify)(root);
+    root.leaves().forEach(leaf => {
+      allLeaves.push({
+        data: leaf.data,
+        x0: leaf.x0 + tmX0,
+        y0: leaf.y0 + areaY0,
+        x1: leaf.x1 + tmX0,
+        y1: leaf.y1 + areaY0,
+      });
+    });
+  });
+  return { groupNodes, leaves: allLeaves };
+}
+
+function render(animate) {
+  const { groupNodes, leaves } = computeLayout();
+  const dur = animate ? 1100 : 0;
+
+  // Group backgrounds — fixed positions, no transition
+  svg.select('g.glayer').selectAll('g.grp')
+    .data(groupNodes, d=>d.data.name)
+    .join(enter => {
+      const g = enter.append('g').attr('class','grp');
+      g.append('rect').attr('rx',8);
+      g.append('text').attr('x',8).attr('y',13).attr('font-size',10).attr('font-weight','600').attr('letter-spacing','0.12em');
+      return g;
+    })
+    .call(g => g.attr('transform', d=>`translate(${d.x0},${d.y0})`))
+    .call(g => g.select('rect')
+      .attr('width',  d=>Math.max(0,d.x1-d.x0))
+      .attr('height', d=>Math.max(0,d.y1-d.y0))
+      .attr('fill',   d=>TYPE_BG[d.data.name]||'#141428')
+      .attr('stroke', d=>TYPE_BORD[d.data.name]||'#1e1e3a').attr('stroke-width',1))
+    .call(g => g.select('text').attr('fill','#2e2e5a').text(d=>d.data.name.toUpperCase()));
+
+  // Update clip rects to match fixed pane bounds
+  groupNodes.forEach(b => {
+    svg.select(`rect.cpr-${b.data.name}`)
+      .attr('x',b.x0).attr('y',b.y0)
+      .attr('width',b.x1-b.x0).attr('height',b.y1-b.y0);
+  });
+
+  // Agent cells — per dept, each in its own clipped layer
+  DEPT_NAMES.forEach(deptName => {
+    const deptLeaves = leaves.filter(l=>l.data.type===deptName);
+    const cells = svg.select(`g.alayer-${deptName}`).selectAll('g.acell')
+      .data(deptLeaves, d=>d.data.name)
+      .join(
+        enter => {
+          const g = enter.append('g').attr('class','acell')
+            .attr('transform',d=>`translate(${d.x0},${d.y0})`).attr('cursor','pointer')
+            .on('click',(e,d)=>{ e.stopPropagation(); openDetail(d.data); })
+            .on('contextmenu',(e,d)=>{ e.preventDefault(); openCtx(e,d.data); });
+          g.append('rect').attr('class','abg').attr('rx',6);
+          g.append('g').attr('class','pg');
+          g.append('text').attr('class','sct');
+          g.append('text').attr('class','nmt');
+          g.append('g').attr('class','log-g');
+          return g;
+        },
+        update => update,
+        exit => exit.transition().duration(200).attr('opacity',0).remove()
+      );
+
+    cells.filter(d=>d.data.watched).attr('transform',d=>`translate(${d.x0},${d.y0})`).raise();
+    cells.filter(d=>!d.data.watched).transition().duration(dur).ease(d3.easeCubicInOut).attr('transform',d=>`translate(${d.x0},${d.y0})`);
+    cells.transition().duration(dur).ease(d3.easeCubicInOut).attr('opacity', d => {
+      if (d.data.watched) return 1;
+      if (d.data.type !== activeDept) return d.data.misbehaving ? 0.55 : 0.18;
+      return d.data.inactive ? 0.32 : 1;
+    });
+
+    // Snap size immediately — prevents cross-pane overflow during position transition
+    cells.select('rect.abg')
+      .attr('width',d=>Math.max(0,d.x1-d.x0)).attr('height',d=>Math.max(0,d.y1-d.y0))
+      .attr('fill', d => d.data.watched ? '#1a1608' : d.data.inactive ? '#090910' : '#0e0e20')
+      .attr('stroke',d=> d.data.watched ? '#f59e0b' : d.data.inactive ? '#2a2a40' : creditColor(d.data.score))
+      .attr('stroke-width',d=>d.data.watched?2:1.5)
+      .attr('stroke-opacity',d=>d.data.watched?0.85:0.35);
+
+  cells.each(function(d) {
+    const w=d.x1-d.x0, h=d.y1-d.y0;
+    if (w<6||h<6) return;
+    const g=d3.select(this), cx=w/2, cy=h/2, r=Math.max(Math.min(w,h)*0.27,5);
+
+    if (r>=8) {
+      const pd=SUB_KEYS.map(k=>({k,v:d.data.subScores[k]-299}));
+      const pie=d3.pie().value(x=>x.v).sort(null);
+      const arc=d3.arc().innerRadius(r*0.54).outerRadius(r);
+      g.select('g.pg').selectAll('path').data(pie(pd)).join('path')
+        .attr('transform',`translate(${cx},${cy})`)
+        .attr('fill',x=>SUB_COLORS[x.data.k]).attr('opacity',0.88).attr('d',arc);
+    }
+
+    const st=g.select('text.sct');
+    const old=parseInt(st.attr('data-v')||d.data.score);
+    st.attr('data-v',d.data.score).attr('x',cx).attr('y',cy)
+      .attr('text-anchor','middle').attr('dominant-baseline','central')
+      .attr('fill',creditColor(d.data.score)).attr('font-weight','700')
+      .attr('font-size',Math.max(Math.min(r*0.55,22),7));
+    if (animate && old!==d.data.score) {
+      const interp=d3.interpolateRound(old,d.data.score);
+      st.transition().duration(dur).tween('text',()=>t=>st.text(interp(t)));
+    } else { st.text(d.data.score); }
+
+    if (h>90&&w>70) g.select('text.nmt').attr('x',cx).attr('y',13)
+      .attr('text-anchor','middle').attr('font-size',Math.min(10,w/9)).attr('fill','#3a3a62').text(d.data.name);
+
+    if (h>55&&w>50) {
+      const logG = g.select('g.log-g');
+      if (d.data.inactive) { logG.selectAll('text').remove(); }
+      else {
+        const log = [d.data.command, ...(d.data.commandLog||[])].slice(0,5);
+        const lh  = Math.min(11, h/10);
+        const fs  = Math.min(8.5, w/13);
+        const logColors = ['#4a4a90','#363668','#282850','#1e1e3c','#161628'];
+        const totalH = log.length * lh;
+        const startY = h - 6 - totalH;
+        logG.selectAll('text').data(log).join('text')
+          .attr('x', cx).attr('y', (_,i) => startY + i*lh + lh)
+          .attr('text-anchor','middle').attr('font-size', fs)
+          .attr('fill', (_,i) => logColors[i]||'#161628')
+          .text(v => v.length > w/fs*0.9 ? v.slice(0, Math.floor(w/fs*0.85))+'…' : v);
+      }
+    }
+  });
+
+    // New agent pulse
+    cells.filter(d=>d.data.isNew).each(function(d) {
+      d.data.isNew=false;
+      const w=d.x1-d.x0, h=d.y1-d.y0;
+      const pulse=d3.select(this).append('circle')
+        .attr('cx',w/2).attr('cy',h/2).attr('r',6).attr('fill','none')
+        .attr('stroke',creditColor(d.data.score)).attr('stroke-width',2).attr('opacity',0.9);
+      pulse.transition().duration(900).ease(d3.easeCubicOut)
+        .attr('r',Math.min(w,h)*0.44).attr('opacity',0).remove();
+    });
+  }); // end DEPT_NAMES.forEach
+
+  updateHeader();
+}
+
+function renderQ() {
+  d3.select('#qz').selectAll('svg.qc').remove();
+  quarantined.forEach(agent => {
+    const sz=148;
+    const s=d3.select('#qz').append('svg').attr('class','qc').attr('width',sz).attr('height',sz)
+      .style('cursor','pointer')
+      .on('click',()=>openDetail(agent))
+      .on('contextmenu',e=>{ e.preventDefault(); openCtx(e,agent); });
+    s.append('rect').attr('class','qborder').attr('width',sz).attr('height',sz).attr('rx',8)
+      .attr('fill','#160a0a').attr('stroke','#ef4444').attr('stroke-width',1.5);
+    const cx=sz/2, cy=sz/2+5, r=32;
+    const pd=SUB_KEYS.map(k=>({k,v:(agent.subScores[k]||300)-299}));
+    const pie=d3.pie().value(x=>x.v).sort(null);
+    const arc=d3.arc().innerRadius(r*0.54).outerRadius(r);
+    s.selectAll('path').data(pie(pd)).join('path')
+      .attr('transform',`translate(${cx},${cy})`).attr('fill',x=>SUB_COLORS[x.data.k]).attr('opacity',0.4).attr('d',arc);
+    s.append('text').attr('x',cx).attr('y',cy).attr('text-anchor','middle').attr('dominant-baseline','central')
+      .attr('font-size',14).attr('font-weight','700').attr('fill','#ef4444').text(agent.score);
+    s.append('text').attr('x',cx).attr('y',13).attr('text-anchor','middle').attr('font-size',9).attr('fill','#ef444488').text(agent.name);
+    // Scrolling command log
+    const logG = s.append('g').attr('class','qlog');
+    const log = [agent.command, ...(agent.commandLog||[])].slice(0,3);
+    log.forEach((cmd,i) => {
+      logG.append('text').attr('x',cx).attr('y', sz-28+(i*10))
+        .attr('text-anchor','middle').attr('font-size',7.5)
+        .attr('fill', i===0?'#8a2020':'#5a2020')
+        .text(cmd.length>22?cmd.slice(0,21)+'…':cmd);
+    });
+  });
+}
+
+function tickQuarantine() {
+  quarantined.forEach(a => {
+    if (!a.commandLog) a.commandLog=[];
+    a.commandLog.unshift(a.command);
+    if (a.commandLog.length>4) a.commandLog.pop();
+    const pool = CMD_POOL[a.type] || CMD_POOL['Operations'];
+    a.command = pool[ri(0,pool.length-1)];
+    // Score drifts down in quarantine
+    a.score = clp(a.score - ri(1,8), 260, 350);
+    SUB_KEYS.forEach(k => { a.subScores[k] = clp(a.subScores[k]-ri(0,5),260,400); });
+  });
+  renderQ();
+}
+
+function showDelta(name, delta) {
+  if (!svg) return;
+  svg.selectAll('g.acell').filter(d=>d.data&&d.data.name===name).each(function(d) {
+    const w=d.x1-d.x0, h=d.y1-d.y0;
+    const badge=d3.select(this).append('text')
+      .attr('x',w/2).attr('y',h/2-18).attr('text-anchor','middle')
+      .attr('font-size',clp(Math.min(w/5,15),9,16)).attr('font-weight','700').attr('pointer-events','none')
+      .attr('fill',delta>0?'#22c55e':'#ef4444').text((delta>0?'+':'')+delta);
+    badge.transition().duration(2200).ease(d3.easeCubicOut).attr('y',h/2-62).attr('opacity',0).remove();
+  });
+}
+
+function updateDetailLog(a) {
+  const el = document.getElementById('dp-cmd-log');
+  if (!el) return;
+  if (a.inactive) {
+    el.innerHTML='<div style="color:#3a3a62;font-style:italic;font-size:12px">Agent is idle</div>';
+  } else {
+    const entries=[a.command,...(a.commandLog||[])];
+    el.innerHTML=entries.map((cmd,i)=>
+      `<div style="font-size:11px;color:#a78bfa;opacity:${Math.max(0.12,1-i*0.18)};margin-bottom:4px;word-break:break-all;font-family:monospace">${cmd}</div>`
+    ).join('');
+  }
+}
+
+function openDetail(a) {
+  selectedAgent=a;
+  document.getElementById('dp-name').textContent=a.name;
+  document.getElementById('dp-type').textContent=a.type+(a.watched?' 👁':'');
+  document.getElementById('dp-score').textContent=a.score;
+  document.getElementById('dp-score').style.color=creditColor(a.score);
+  document.getElementById('dp-tier').textContent=creditLabel(a.score);
+  document.getElementById('dp-tier').style.color=creditColor(a.score);
+  document.getElementById('dp-subs').innerHTML=SUB_KEYS.map(k=>{
+    const pct=((a.subScores[k]-300)/550*100).toFixed(1);
+    return `<div class="srow"><span class="slbl"><span class="ld" style="background:${SUB_COLORS[k]};display:inline-block"></span>${SUB_LABELS[k]}</span><div class="sbw"><div class="sb" style="width:${pct}%;background:${SUB_COLORS[k]}"></div></div><span class="sv" style="color:${SUB_COLORS[k]}">${a.subScores[k]}</span></div>`;
+  }).join('');
+  updateDetailLog(a);
+  document.getElementById('dp').classList.add('open');
+  document.getElementById('overlay').style.display='block';
+}
+
+function closeDetail() {
+  document.getElementById('dp').classList.remove('open');
+  document.getElementById('overlay').style.display='none';
+  selectedAgent=null;
+}
+
+document.getElementById('dp-close').addEventListener('click',closeDetail);
+document.getElementById('overlay').addEventListener('click',()=>{ closeDetail(); closeCtx(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeDetail(); closeCtx(); }});
+
+function openCtx(e,agent) {
+  ctxAgent=agent;
+  document.getElementById('ci-quaran').textContent=agent.quarantined?'Remove from Quarantine':'Quarantine Agent';
+  document.getElementById('ci-watch').textContent=agent.watched?'👁 Remove from Watchlist':'👁 Add to Watchlist';
+  document.getElementById('ci-ticket').style.display=agent.quarantined?'block':'none';
+  const m=document.getElementById('ctx');
+  m.style.display='block';
+  m.style.left=Math.min(e.clientX,window.innerWidth-195)+'px';
+  m.style.top=Math.min(e.clientY,window.innerHeight-180)+'px';
+}
+function closeCtx() { document.getElementById('ctx').style.display='none'; ctxAgent=null; }
+
+document.getElementById('ci-detail').addEventListener('click',()=>{ if(ctxAgent) openDetail(ctxAgent); closeCtx(); });
+
+document.getElementById('ci-watch').addEventListener('click',()=>{
+  if (!ctxAgent) return;
+  ctxAgent.watched=!ctxAgent.watched;
+  closeCtx(); render(true);
+});
+
+const CHAT_OWNERS = {
+  Engineering:['@alex.chen','@priya.k','@dev-lead'],
+  Marketing:  ['@sarah.m','@growth-team','@content-ops'],
+  Operations: ['@ops-oncall','@devops','@infra-lead'],
+  Finance:    ['@finance-ops','@data-team','@rev-ops'],
+};
+const chatHistory = {};
+
+document.getElementById('ci-chat').addEventListener('click',()=>{
+  if (!ctxAgent) return;
+  const a=ctxAgent; closeCtx();
+  const owner=(CHAT_OWNERS[a.type]||['@owner'])[0];
+  document.getElementById('chat-title').textContent='Chat with '+owner;
+  document.getElementById('chat-subtitle').textContent='Re: '+a.name+' · Tari '+a.score;
+  const key=a.name;
+  if (!chatHistory[key]) chatHistory[key]=[];
+  const msgs=document.getElementById('chat-messages');
+  msgs.innerHTML='';
+  chatHistory[key].forEach(m=>appendChatMsg(m.text,m.self));
+  document.getElementById('chat-modal').style.display='block';
+  document.getElementById('chat-input').focus();
+  document.getElementById('chat-input').dataset.agent=key;
+});
+
+function appendChatMsg(text,self) {
+  const msgs=document.getElementById('chat-messages');
+  const d=document.createElement('div');
+  d.style.cssText=`display:flex;justify-content:${self?'flex-end':'flex-start'}`;
+  d.innerHTML=`<div style="max-width:80%;padding:6px 10px;border-radius:8px;font-size:11px;line-height:1.5;background:${self?'#2d1f5e':'#1e2040'};color:${self?'#e2e8f0':'#94a3b8'}">${text}</div>`;
+  msgs.appendChild(d);
+  msgs.scrollTop=msgs.scrollHeight;
+}
+
+const AUTO_REPLIES = [
+  'On it — I\'ll review the logs now.',
+  'Got it, running diagnostics.',
+  'Acknowledged. Escalating if needed.',
+  'Thanks, I\'ll check the score trend.',
+  'Pulling audit trail for that agent.',
+];
+
+function sendChat() {
+  const input=document.getElementById('chat-input');
+  const key=input.dataset.agent;
+  const text=input.value.trim();
+  if (!text || !key) return;
+  if (!chatHistory[key]) chatHistory[key]=[];
+  chatHistory[key].push({text,self:true});
+  appendChatMsg(text,true);
+  input.value='';
+  setTimeout(()=>{
+    const reply=AUTO_REPLIES[ri(0,AUTO_REPLIES.length-1)];
+    chatHistory[key].push({text:reply,self:false});
+    appendChatMsg(reply,false);
+  },700+Math.random()*600);
+}
+
+document.getElementById('chat-send').addEventListener('click',sendChat);
+document.getElementById('chat-input').addEventListener('keydown',e=>{ if(e.key==='Enter') sendChat(); });
+document.getElementById('chat-close').addEventListener('click',()=>{ document.getElementById('chat-modal').style.display='none'; });
+
+document.getElementById('ci-ticket').addEventListener('click',()=>{
+  if (!ctxAgent) return;
+  const a=ctxAgent;
+  document.getElementById('ticket-body').innerHTML=
+    `<div><b style="color:#e2e8f0">Agent:</b> ${a.name}</div>`+
+    `<div><b style="color:#e2e8f0">Department:</b> ${a.type}</div>`+
+    `<div><b style="color:#e2e8f0">Tari Score:</b> <span style="color:#ef4444;font-weight:700">${a.score}</span></div>`+
+    `<div style="margin-top:10px"><b style="color:#e2e8f0">Last Command:</b></div>`+
+    `<div style="margin-top:4px;font-family:monospace;color:#a78bfa;word-break:break-all;font-size:11px">${a.command}</div>`;
+  document.getElementById('ticket-modal').style.display='block';
+  closeCtx();
+});
+
+document.getElementById('ticket-cancel').addEventListener('click',()=>{
+  document.getElementById('ticket-modal').style.display='none';
+});
+
+document.getElementById('ticket-submit').addEventListener('click',()=>{
+  const name=ctxAgent?.name||'unknown';
+  document.getElementById('ticket-modal').style.display='none';
+  const toast=document.createElement('div');
+  toast.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#0d1a0d;border:1px solid #22c55e;color:#22c55e;padding:10px 18px;border-radius:8px;font-size:12px;z-index:300;transition:opacity .5s';
+  toast.textContent='✓ Ticket submitted for '+name;
+  document.body.appendChild(toast);
+  setTimeout(()=>{ toast.style.opacity='0'; setTimeout(()=>toast.remove(),500); },2800);
+});
+
+document.getElementById('ci-quaran').addEventListener('click',()=>{
+  if (!ctxAgent) return;
+  if (ctxAgent.quarantined) {
+    quarantined=quarantined.filter(a=>a.name!==ctxAgent.name);
+    ctxAgent.quarantined=false; agents.push(ctxAgent);
+  } else {
+    agents=agents.filter(a=>a.name!==ctxAgent.name);
+    ctxAgent.quarantined=true; quarantined.push(ctxAgent);
+    if (selectedAgent?.name===ctxAgent.name) closeDetail();
+  }
+  closeCtx(); initSVG(); render(false); renderQ();
+});
+
+document.getElementById('ci-boost').addEventListener('click',()=>{
+  if (!ctxAgent) return;
+  const d=ri(50,100);
+  ctxAgent.score=clp(ctxAgent.score+d,300,850);
+  SUB_KEYS.forEach(k=>{ ctxAgent.subScores[k]=clp(ctxAgent.subScores[k]+ri(20,60),300,850); });
+  showDelta(ctxAgent.name,d); closeCtx(); render(true);
+  if (selectedAgent?.name===ctxAgent.name) openDetail(ctxAgent);
+});
+
+document.getElementById('ci-drop').addEventListener('click',()=>{
+  if (!ctxAgent) return;
+  const d=ri(50,100);
+  ctxAgent.score=clp(ctxAgent.score-d,300,850);
+  SUB_KEYS.forEach(k=>{ ctxAgent.subScores[k]=clp(ctxAgent.subScores[k]-ri(20,60),300,850); });
+  showDelta(ctxAgent.name,-d); closeCtx(); render(true);
+  if (selectedAgent?.name===ctxAgent.name) openDetail(ctxAgent);
+});
+
+document.addEventListener('click',e=>{ if (!document.getElementById('ctx').contains(e.target)) closeCtx(); });
+
+function simulateScores() {
+  // Age task-spawned agents
+  agents.forEach(a => {
+    if (a.ttl !== undefined) {
+      a.ttl--;
+      if (a.ttl <= 0) a.dying = true;
+      else if (a.ttl <= 3) a.inactive = true;
+    }
+  });
+  agents = agents.filter(a => {
+    if (a.dying) { if (selectedAgent?.name===a.name) closeDetail(); return false; }
+    return true;
+  });
+
+  // Occasionally flip agents to/from misbehaving
+  agents.filter(a => !a.inactive).forEach(a => {
+    if (!a.misbehaving && Math.random() < 0.025) a.misbehaving = true;
+    else if (a.misbehaving && Math.random() < 0.05) a.misbehaving = false;
+  });
+
+  // Update scores: active dept gets full updates, other depts get lighter drift
+  agents.filter(a => !a.inactive).forEach(a => {
+    const isActive = a.type === activeDept;
+    // Non-active, non-misbehaving agents only update 20% of the time
+    if (!isActive && !a.misbehaving && Math.random() > 0.2) return;
+
+    let drift;
+    if (a.misbehaving) {
+      drift = ri(-28, 6);  // mostly falling
+    } else if (isActive) {
+      drift = ri(-18, 18);
+    } else {
+      drift = ri(-8, 8);
+    }
+
+    const prev = a.score;
+    a.score = clp(a.score + drift, 300, 850);
+    SUB_KEYS.forEach(k => {
+      a.subScores[k] = clp(a.subScores[k] + ri(-10, 10) + (a.misbehaving ? -6 : 0), 300, 850);
+    });
+    const delta = a.score - prev;
+    if (Math.abs(delta) >= 20) showDelta(a.name, delta);
+  });
+
+  render(true);
+  if (selectedAgent) { const live=agents.find(a=>a.name===selectedAgent.name); if(live) openDetail(live); }
+}
+
+function rotateCommands() {
+  agents.filter(a=>a.type===activeDept && !a.inactive).forEach(a=>{
+    if (Math.random()<0.55) {
+      a.commandLog.unshift(a.command);
+      if (a.commandLog.length>4) a.commandLog.pop();
+      a.command=randCmd(a.type);
+    }
+  });
+  svg?.selectAll('g.acell').each(function(d) {
+    if (d.data.inactive) { d3.select(this).select('g.log-g').selectAll('text').remove(); return; }
+    const log=[d.data.command,...(d.data.commandLog||[])].slice(0,5);
+    const w=d.x1-d.x0, h=d.y1-d.y0, cx=w/2;
+    const lh=Math.min(11,h/10), fs=Math.min(8.5,w/13);
+    const logColors=['#4a4a90','#363668','#282850','#1e1e3c','#161628'];
+    const totalH=log.length*lh, startY=h-6-totalH;
+    d3.select(this).select('g.log-g').selectAll('text').data(log).join('text')
+      .attr('x',cx).attr('y',(_,i)=>startY+i*lh+lh)
+      .attr('text-anchor','middle').attr('font-size',fs)
+      .attr('fill',(_,i)=>logColors[i]||'#161628')
+      .text(v=>v.length>w/fs*0.9?v.slice(0,Math.floor(w/fs*0.85))+'…':v);
+  });
+  if (selectedAgent) {
+    const live=agents.find(a=>a.name===selectedAgent.name);
+    if (live) updateDetailLog(live);
+  }
+}
+
+function spawnAgent() {
+  const type=DEPT_NAMES[ri(0,3)];
+  const names=SPAWN_NAMES[type];
+  const name=names[ri(0,names.length-1)]+ri(10,99);
+  if (agents.find(a=>a.name===name)) return;
+  const a=makeAgent(name,type,ri(500,780));
+  a.isNew=true; agents.push(a); render(true);
+}
+
+function rotateDept() {
+  const idx = DEPT_NAMES.indexOf(activeDept);
+  activeDept = DEPT_NAMES[(idx+1) % DEPT_NAMES.length];
+  render(true);
+  // Flash the newly active dept label
+  svg.select('g.glayer').selectAll('g.grp')
+    .filter(d=>d.data.name===activeDept)
+    .select('text')
+    .transition().duration(300).attr('fill','#a78bfa')
+    .transition().duration(1000).attr('fill','#2e2e5a');
+}
+
+function spawnTask() {
+  const type = activeDept;
+  const count = ri(3,6);
+  const names = SPAWN_NAMES[type];
+  const spawned = [];
+  for (let i=0; i<count; i++) {
+    let name, tries=0;
+    do { name=names[ri(0,names.length-1)]+ri(10,99); tries++; }
+    while (agents.find(a=>a.name===name) && tries<20);
+    if (agents.find(a=>a.name===name)) continue;
+    const a=makeAgent(name,type,ri(360,680));
+    a.isNew=true;
+    a.taskSpawn=true;
+    a.ttl=ri(8,16); // ~20-40 seconds at 2.5s tick before dimming/expiring
+    agents.push(a);
+    spawned.push(a);
+  }
+  if (!spawned.length) return;
+  // Cap total agents at 25
+  while (agents.length > 25) {
+    const oldest = agents.find(a=>a.taskSpawn) || agents[0];
+    if (selectedAgent?.name === oldest.name) closeDetail();
+    agents.splice(agents.indexOf(oldest), 1);
+  }
+  render(true);
+  // Flash the group label briefly to signal the task firing
+  svg.select('g.glayer').selectAll('g.grp')
+    .filter(d=>d.data.name===type)
+    .select('text')
+    .transition().duration(200).attr('fill','#a78bfa')
+    .transition().duration(1200).attr('fill','#2e2e5a');
+}
+
+document.getElementById('toggle-btn').addEventListener('click',()=>{
+  inverted=!inverted;
+  document.getElementById('toggle-btn').textContent=inverted?'Focus High Scorers':'Focus Low Scorers';
+  render(true);
+});
+
+window.addEventListener('resize',()=>{ initSVG(); render(false); });
+
+initSVG(); render(false); renderQ();
+setInterval(simulateScores,4500);
+setInterval(rotateCommands,6000);
+setInterval(tickQuarantine,3000);
+setInterval(rotateDept,15000);
+setInterval(spawnTask,28000);
+</script>
+</body>
+</html>

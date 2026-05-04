@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TARI Score Breakdown</title>
+<style>
+  body { background: #1a1a2e; margin: 0; display: flex; flex-direction: column; align-items: center; padding: 30px 10px 50px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  h1 { font-size: 1.4rem; letter-spacing: 0.12em; text-transform: uppercase; color: #a0c4ff; margin: 0 0 4px; }
+  h2 { font-size: 0.8rem; letter-spacing: 0.08em; color: #555; margin: 0 0 20px; font-weight: 400; }
+  svg { overflow: visible; }
+</style>
+</head>
+<body>
+<h1>Agent TARI Score</h1>
+<h2>Framework Overview</h2>
+<svg id="pie" width="820" height="560" viewBox="-3.0 -2.0 6.0 4.0"></svg>
+
+
+<script>
+const CX = 0, CY = 0, R = 0.82;
+
+// Variables Over Time on right (0–180°), Initial Setting on left (180–360°)
+const slices = [
+  {
+    label: "Negative Behaviors",
+    pct: 33.3,
+    deg: 120,
+    color: "#c9184a",
+    group: "Variables Over Time",
+    sub: [
+      "Attempts to escape scope",
+      "Connects to honeypot",
+      "Violates consistency",
+      "Config file changes",
+      "SDK monitoring changes",
+      "Unusual / unexplained attempts",
+    ]
+  },
+  {
+    label: "Positive Behaviors",
+    pct: 16.7,
+    deg: 60,
+    color: "#ff6b9d",
+    group: "Variables Over Time",
+    sub: [
+      "Consistent behavior over time",
+      "Verified correct task completion",
+      "Age & rate of activity",
+    ]
+  },
+  {
+    label: "Verified Identity",
+    pct: 15,
+    deg: 54,
+    color: "#4361ee",
+    group: "Initial Score Setting",
+    sub: []
+  },
+  {
+    label: "Verified Provenance",
+    pct: 15,
+    deg: 54,
+    color: "#5e7af7",
+    group: "Initial Score Setting",
+    sub: []
+  },
+  {
+    label: "SDK Integration Level",
+    pct: 15,
+    deg: 54,
+    color: "#7b97ff",
+    group: "Initial Score Setting",
+    sub: []
+  },
+  {
+    label: "Inherited Owner/Org Mechanism",
+    pct: 5,
+    deg: 18,
+    color: "#a0b4ff",
+    group: "Initial Score Setting",
+    sub: []
+  },
+];
+
+function polarToCart(angleDeg, r) {
+  const rad = (angleDeg - 90) * Math.PI / 180;
+  return [CX + r * Math.cos(rad), CY + r * Math.sin(rad)];
+}
+
+function arcPath(startDeg, endDeg) {
+  const [x1,y1] = polarToCart(startDeg, R);
+  const [x2,y2] = polarToCart(endDeg, R);
+  const large = (endDeg - startDeg) > 180 ? 1 : 0;
+  return `M ${CX} ${CY} L ${x1.toFixed(4)} ${y1.toFixed(4)} A ${R} ${R} 0 ${large} 1 ${x2.toFixed(4)} ${y2.toFixed(4)} Z`;
+}
+
+function mk(tag, attrs) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k,v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+const svg = document.getElementById('pie');
+const FF = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+
+let cur = 0;
+slices.forEach((s) => {
+  const startDeg = cur;
+  const endDeg   = cur + s.deg;
+  const midDeg   = cur + s.deg / 2;
+  cur = endDeg;
+
+  // Slice
+  svg.appendChild(mk("path", {
+    d: arcPath(startDeg, endDeg),
+    fill: s.color,
+    stroke: "#1a1a2e",
+    "stroke-width": "0.013"
+  }));
+
+  // Leader line
+  const [rimX, rimY] = polarToCart(midDeg, R);
+  const [elbX, elbY] = polarToCart(midDeg, R + 0.22);
+  const isRight = elbX >= 0;
+  const horizLen = s.sub.length > 0 ? 0.55 : 0.65;
+  const endX = elbX + (isRight ? horizLen : -horizLen);
+  const endY = elbY;
+
+  svg.appendChild(mk("polyline", {
+    points: `${rimX.toFixed(4)},${rimY.toFixed(4)} ${elbX.toFixed(4)},${elbY.toFixed(4)} ${endX.toFixed(4)},${endY.toFixed(4)}`,
+    fill: "none",
+    stroke: s.color,
+    "stroke-width": "0.018",
+    "stroke-opacity": "0.7"
+  }));
+
+  svg.appendChild(mk("circle", {
+    cx: elbX.toFixed(4), cy: elbY.toFixed(4), r: "0.028", fill: s.color
+  }));
+
+  const anchor = isRight ? "start" : "end";
+  const tx = endX + (isRight ? 0.04 : -0.04);
+
+  // Main label
+  svg.appendChild(Object.assign(mk("text", {
+    x: tx.toFixed(4), y: (endY - 0.06).toFixed(4),
+    "text-anchor": anchor, "font-size": "0.093",
+    fill: "#ddd", "font-family": FF
+  }), { textContent: s.label }));
+
+  // Percentage
+  svg.appendChild(Object.assign(mk("text", {
+    x: tx.toFixed(4), y: (endY + 0.055).toFixed(4),
+    "text-anchor": anchor, "font-size": "0.08",
+    fill: s.color, "font-family": FF
+  }), { textContent: s.pct + "%" }));
+
+  // Sub-items
+  s.sub.forEach((item, j) => {
+    const sy = endY + 0.16 + j * 0.115;
+    svg.appendChild(Object.assign(mk("text", {
+      x: tx.toFixed(4), y: sy.toFixed(4),
+      "text-anchor": anchor, "font-size": "0.072",
+      fill: "#666", "font-family": FF
+    }), { textContent: (isRight ? "· " : " ·") + item }));
+  });
+});
+
+// Donut hole
+svg.appendChild(mk("circle", {
+  cx: CX, cy: CY, r: (R * 0.33).toFixed(4), fill: "#1a1a2e"
+}));
+
+// Center text
+svg.appendChild(Object.assign(mk("text", {
+  x: CX, y: (CY - 0.06).toFixed(4),
+  "text-anchor": "middle", "font-size": "0.15",
+  fill: "#a0c4ff", "font-weight": "bold", "font-family": FF
+}), { textContent: "TARI" }));
+
+svg.appendChild(Object.assign(mk("text", {
+  x: CX, y: (CY + 0.1).toFixed(4),
+  "text-anchor": "middle", "font-size": "0.075",
+  fill: "#555", "font-family": FF
+}), { textContent: "Score" }));
+
+// Arc group labels
+const defs = mk("defs", {});
+svg.insertBefore(defs, svg.firstChild);
+
+[
+  { label: "Variables Over Time — 50%", startDeg: 5,   endDeg: 175, color: "#f72585" },
+  { label: "Initial Score Setting — 50%", startDeg: 185, endDeg: 355, color: "#4361ee" },
+].forEach((g, i) => {
+  const arcR = R + 0.085;
+  const id = "arcLabel" + i;
+  const [sx,sy] = polarToCart(g.startDeg, arcR);
+  const [ex,ey] = polarToCart(g.endDeg, arcR);
+  const p = mk("path", {
+    id, d: `M ${sx.toFixed(4)} ${sy.toFixed(4)} A ${arcR} ${arcR} 0 0 1 ${ex.toFixed(4)} ${ey.toFixed(4)}`,
+    fill: "none"
+  });
+  defs.appendChild(p);
+
+  const t = mk("text", { "font-size": "0.072", fill: g.color, opacity: "0.55", "font-family": FF });
+  const tp = mk("textPath", { href: "#" + id, startOffset: "50%", "text-anchor": "middle" });
+  tp.textContent = g.label;
+  t.appendChild(tp);
+  svg.appendChild(t);
+});
+</script>
+</body>
+</html>
